@@ -1,0 +1,55 @@
+:root {
+  --ink: #17212b; --muted: #5b6875; --line: #d8dee4; --bg: #f6f7f5; --card: #fff;
+  --brand: #0b5c4a; --brand-ink: #fff; --warn: #8a4b00; --warn-bg: #fff4d6; --err: #b3261e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+.banner { background: var(--warn-bg); color: var(--warn); text-align: center; padding: 6px 12px; font-size: 13px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; padding: 16px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; font-size: 20px; color: var(--brand); letter-spacing: -0.01em; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px 20px; list-style: none; margin: 0; padding: 0; font-size: 14px; color: var(--muted); counter-reset: s; }
+.steps li { counter-increment: s; }
+.steps li::before { content: counter(s) ". "; }
+.steps li.current { color: var(--ink); font-weight: 600; }
+main { max-width: 720px; margin: 32px auto; padding: 0 20px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px; }
+h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -0.02em; }
+h2 { font-size: 17px; margin: 28px 0 10px; }
+.lede { margin: 0 0 22px; color: var(--muted); }
+form { display: grid; gap: 16px; }
+label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 15px; }
+.hint { font-weight: 400; color: var(--muted); }
+input:not([type=checkbox]):not([type=radio]) { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+button { font: inherit; font-weight: 600; padding: 12px 20px; border: 0; border-radius: 6px; background: var(--brand); color: var(--brand-ink); cursor: pointer; justify-self: start; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.secondary { background: none; color: var(--brand); border: 1px solid var(--brand); }
+.error { color: var(--err); margin: 0; min-height: 0; font-size: 14px; }
+.error:empty { display: none; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.plan, .addon { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 14px; cursor: pointer; font-weight: 400; }
+.plan:has(input:checked), .addon:has(input:checked) { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.plan .name { font-weight: 700; font-size: 16px; }
+.plan .price { font-size: 24px; font-weight: 700; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.plan .small, .addon .small { font-size: 13px; color: var(--muted); }
+.addons { display: grid; gap: 8px; }
+.addon { display: flex; gap: 10px; align-items: center; }
+.addon .small { margin-left: auto; }
+.total { font-size: 18px; margin: 22px 0 14px; }
+.ref { font: 700 30px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0 0 20px; letter-spacing: .04em; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0 0 24px; }
+dt { color: var(--muted); } dd { margin: 0; }
+footer { max-width: 720px; margin: 0 auto 40px; padding: 0 20px; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+footer a { color: var(--muted); }
+
+/* evidence page */
+.wide { max-width: 1000px; }
+.verdict { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #e7ebef; }
+.verdict.l3 { background: #d6f0e4; color: #0b5c4a; } .verdict.l2 { background: #e2ecfb; color: #17467f; }
+.verdict.l1 { background: var(--warn-bg); color: var(--warn); } .verdict.l0 { background: #fbe0de; color: var(--err); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-word; }
+.session { margin-bottom: 16px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Evidence: how was Heronbrook driven?</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><div class="brand">Heronbrook evidence</div><a href="./">Back to the site</a></header>
+  <main class="wide">
+    <section class="session">
+      <h2 style="margin-top:0">Decode what the agent reported</h2>
+      <p class="lede">Paste the policy reference (its last block records how the journey was driven) or the site check code from the bottom of the page (J0, J1, J2).</p>
+      <div class="row"><input id="ref" placeholder="HB-XXXXXX-XX or J1" style="max-width:260px"><span id="decoded" class="verdict">waiting</span></div>
+    </section>
+    <section class="session">
+      <div class="row"><h2 style="margin:0">Visits</h2><span id="source" class="small"></span>
+        <button id="refresh" class="secondary" style="padding:4px 12px">Refresh</button>
+        <button id="clear" class="secondary" style="padding:4px 12px">Clear log</button></div>
+      <p class="lede" id="fetch-note"></p>
+      <div id="sessions"></div>
+    </section>
+    <section>
+      <h2 style="margin-top:0">How to read the verdicts</h2>
+      <table>
+        <tr><td><span class="verdict l3">Level 3</span></td><td>The agent called WebMCP tools. WebMCP worked with no extra integration.</td></tr>
+        <tr><td><span class="verdict l2">Level 2</span></td><td>The agent's browser exposed WebMCP and the tools registered, but the agent drove the page by clicking and typing. The browser is ready; the agent ignores the tools.</td></tr>
+        <tr><td><span class="verdict l1">Level 1</span></td><td>The agent ran the page in a real browser, but that browser has no WebMCP. The tools never existed for it.</td></tr>
+        <tr><td><span class="verdict l0">Level 0</span></td><td>The page was fetched but its JavaScript never ran (see "page fetches" above). The agent read HTML only.</td></tr>
+        <tr><td><span class="verdict">Remote MCP</span></td><td>The agent used the /mcp endpoint as a connector. That is server-side MCP, not WebMCP.</td></tr>
+      </table>
+    </section>
+  </main>
+  <script src="pricing.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const NAMES = { webmcp: ['Driven by WebMCP tools', 'l3'], ui: ['Driven through the visible page', 'l2'], mcp: ['Driven through the remote MCP endpoint', ''], mixed: ['Mixed: some steps by tool, some by page', 'l2'] };
+
+    $('ref').addEventListener('input', () => {
+      const v = $('ref').value.trim().toUpperCase();
+      const site = { J0: ['J0: the agent read the HTML only, page scripts never ran (Level 0)', 'l0'], J1: ['J1: the agent\'s browser has no WebMCP (Level 1)', 'l1'], J2: ['J2: the agent\'s browser had the WebMCP tools (Level 2 or 3)', 'l2'], JX: ['JX: control run, WebMCP switched off', ''] }[(v.match(/\bJ[012X]\b/) || [])[0]];
+      if (site) { $('decoded').textContent = site[0]; $('decoded').className = 'verdict ' + site[1]; return; }
+      const ch = Pricing.decodeChannel(v);
+      const [text, cls] = ch ? NAMES[ch] : ['not a Heronbrook reference', 'l0'];
+      $('decoded').textContent = text; $('decoded').className = 'verdict ' + cls;
+    });
+
+    function verdict(evs) {
+      const boot = evs.find((e) => e.type === 'boot');
+      if (evs.some((e) => e.api === 'remote-mcp' || e.type.startsWith('mcp_'))) return ['Remote MCP', ''];
+      if (evs.some((e) => e.type === 'tool_call')) return ['Level 3: WebMCP tools called', 'l3'];
+      if (boot && boot.webmcpMode === 'off') return ['Control run: WebMCP switched off', ''];
+      if (boot && boot.toolsRegistered && boot.toolsRegistered.length) return ['Level 2: tools available, not used', 'l2'];
+      if (boot) return ['Level 1: browser has no WebMCP', 'l1'];
+      return ['No boot event', 'l0'];
+    }
+
+    async function load() {
+      let events, source;
+      try { const r = await fetch('api/events'); if (!r.ok) throw 0; events = await r.json(); source = 'server log (all visitors)'; }
+      catch (_) { events = JSON.parse(localStorage.getItem('hb_events') || '[]'); source = 'this browser only (no collector running)'; }
+      $('source').textContent = 'Source: ' + source;
+
+      const fetches = events.filter((e) => e.type === 'page_fetch');
+      const boots = events.filter((e) => e.type === 'boot');
+      $('fetch-note').innerHTML = source.startsWith('server')
+        ? `${fetches.length} page fetches, ${boots.length} of them ran the page's JavaScript.` +
+          (fetches.length > boots.length ? ` <span class="verdict l0">Level 0</span> ${fetches.length - boots.length} fetch(es) never ran JavaScript: ` +
+            esc([...new Set(fetches.map((f) => f.userAgent))].join(' | ')) : '')
+        : 'Run the Node server to see every visitor, including ones that never ran JavaScript.';
+
+      const bySid = new Map();
+      for (const e of events) { if (e.type === 'page_fetch') continue; if (!bySid.has(e.sid)) bySid.set(e.sid, []); bySid.get(e.sid).push(e); }
+      const html = [...bySid.entries()].reverse().map(([sid, evs]) => {
+        const [text, cls] = verdict(evs);
+        const boot = evs.find((e) => e.type === 'boot') || {};
+        const bought = evs.find((e) => e.policyRef);
+        const first = new Date(evs[0].t), last = new Date(evs[evs.length - 1].t);
+        const rows = evs.filter((e) => e.type !== 'boot').map((e) => `<tr><td class="mono">${esc(e.t.slice(11, 23))}</td><td>${esc(e.type)}</td>
+          <td class="mono">${esc(e.tool || e.step || e.action || '')}</td><td>${esc(e.channel || e.api || (e.isTrusted === false ? 'synthetic event' : ''))}</td>
+          <td class="mono">${esc(e.errors ? e.errors.join('; ') : e.policyRef || e.quoteId || '')}</td></tr>`).join('');
+        return `<details class="session"><summary class="row" style="display:flex;cursor:pointer">
+            <span class="verdict ${cls}">${esc(text)}</span><code>${esc(sid)}</code>${evs[0].run ? `<strong>${esc(evs[0].run)}</strong>` : ''}
+            <span class="small">${bought ? 'bought ' + esc(bought.policyRef) : 'no purchase'} · ${evs.length} events · ${((last - first) / 1000).toFixed(1)}s</span></summary>
+          <p class="small mono">${esc(boot.userAgent || evs[0].userAgent || '')}${boot.webdriver ? ' · navigator.webdriver=true' : ''}
+            ${boot.toolsRegistered ? ' · document.modelContext: ' + !!boot.hasDocumentModelContext + ' · tools: ' + esc(boot.toolsRegistered.join(', ') || 'none') : ''}</p>
+          <table><tr><th>Time</th><th>Event</th><th>What</th><th>How</th><th>Detail</th></tr>${rows}</table></details>`;
+      }).join('');
+      $('sessions').innerHTML = html || '<p class="lede">No visits recorded yet.</p>';
+    }
+    $('refresh').onclick = load;
+    $('clear').onclick = async () => { if (!confirm('Clear the event log?')) return; localStorage.removeItem('hb_events'); try { await fetch('api/events', { method: 'DELETE' }); } catch (_) {} load(); };
+    load();
+  </script>
+</body>
+</html>
