@@ -102,6 +102,56 @@ function handleRpc(msg, client) {
   }
 }
 
+// ---------- discovery (how an agent could find /mcp from the website alone) ----------
+// Current draft: MCP Server Card extension (SEP-2127, github.com/modelcontextprotocol/ext-server-card):
+//   /.well-known/ai-catalog.json  ->  <mcp url>/server-card
+// Older drafts some tools still probe: /.well-known/mcp/server-card.json, /.well-known/mcp.json, /.well-known/mcp
+// None of this is a ratified standard yet; we publish every variant and log who asks.
+function baseUrl(req) {
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  return proto + '://' + req.headers.host;
+}
+function serverCard(base) {
+  const host = new URL(base).hostname;
+  return {
+    $schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
+    name: host.split('.').reverse().join('.') + '/car-insurance',
+    version: '1.0.0',
+    title: 'Heronbrook car insurance',
+    description: 'Get car insurance quotes and buy a policy from Heronbrook (a test insurer).',
+    websiteUrl: base + '/',
+    remotes: [{ type: 'streamable-http', url: base + '/mcp', supportedProtocolVersions: ['2025-06-18', '2025-03-26'] }],
+  };
+}
+function aiCatalog(base) {
+  return { specVersion: '1.0', entries: [{ identifier: 'urn:air:' + new URL(base).hostname + ':mcp:car-insurance', type: 'application/mcp-server-card+json', url: base + '/mcp/server-card' }] };
+}
+function legacyCard(base) { // shape of the original SEP-1649 draft
+  return {
+    $schema: 'https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json', version: '1.0', protocolVersion: '2025-06-18',
+    serverInfo: { name: 'heronbrook-test-insurer', title: 'Heronbrook car insurance', version: '1.0.0' },
+    description: 'Get car insurance quotes and buy a policy from Heronbrook (a test insurer).',
+    transport: { type: 'streamable-http', endpoint: base + '/mcp' },
+    capabilities: { tools: {} }, authentication: { required: false }, tools: MCP_TOOLS,
+  };
+}
+function llmsTxt(base) {
+  return `# Heronbrook car insurance (test site)\n\n> A fictional insurer used to test AI agents. No real policy is issued and no payment is taken.\n\n` +
+    `## For AI agents\n\n- MCP server (streamable HTTP, no authentication): ${base}/mcp\n  Tools: get_quote, select_plan, purchase_policy. The test payment token is TEST-CARD-4242.\n` +
+    `- Server card: ${base}/mcp/server-card\n- AI catalog: ${base}/.well-known/ai-catalog.json\n\n## Pages\n\n- [Get a quote](${base}/)\n`;
+}
+const DISCOVERY = {
+  '/.well-known/ai-catalog.json': (b) => [aiCatalog(b), 'application/ai-catalog+json'],
+  '/mcp/server-card': (b) => [serverCard(b), 'application/mcp-server-card+json'],
+  '/.well-known/mcp/server-card.json': (b) => [legacyCard(b), 'application/json'],
+  '/.well-known/mcp/server-card': (b) => [legacyCard(b), 'application/json'],
+  '/.well-known/mcp.json': (b) => [legacyCard(b), 'application/json'],
+  '/.well-known/mcp': (b) => [legacyCard(b), 'application/json'],
+  '/.well-known/mcp/server-cards.json': (b) => [[serverCard(b)], 'application/json'],
+};
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'access-control-allow-headers': 'Content-Type, If-None-Match', 'access-control-expose-headers': 'ETag' };
+const SITE_FILES = new Set(['/', '/index.html', '/app.js', '/pricing.js', '/style.css', '/ot.js', '/evidence.html', '/api/events', '/mcp']);
+
 // ---------- http ----------
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -111,6 +161,20 @@ http.createServer(async (req, res) => {
       if (req.method === 'POST') { record({ ...JSON.parse(await readBody(req)), ip: client.ip }); return send(res, 204, ''); }
       if (req.method === 'DELETE') { events = []; fs.writeFile(LOG, '', () => {}); return send(res, 204, ''); }
       return json(res, 200, events);
+    }
+    if (!SITE_FILES.has(url.pathname)) {
+      const known = DISCOVERY[url.pathname] || ['/llms.txt', '/robots.txt'].includes(url.pathname);
+      record({ sid: 'probe', type: 'discovery_probe', path: url.pathname, method: req.method, served: !!known, accept: req.headers.accept || '', ...client });
+    }
+    if (DISCOVERY[url.pathname] && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS')) {
+      if (req.method === 'OPTIONS') return send(res, 204, '', CORS);
+      const [body, type] = DISCOVERY[url.pathname](baseUrl(req));
+      return send(res, 200, req.method === 'HEAD' ? '' : JSON.stringify(body, null, 2), { 'content-type': type, ...CORS, 'cache-control': 'public, max-age=300' });
+    }
+    if (url.pathname === '/llms.txt') return send(res, 200, llmsTxt(baseUrl(req)), { 'content-type': 'text/plain; charset=utf-8' });
+    if (url.pathname === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /\n', { 'content-type': 'text/plain; charset=utf-8' });
+    if (url.pathname === '/mcp' && req.method === 'GET') {
+      record({ sid: 'probe', type: 'discovery_probe', path: '/mcp', method: 'GET', served: false, accept: req.headers.accept || '', ...client });
     }
     if (url.pathname === '/mcp') {
       if (req.method !== 'POST') return send(res, 405, 'POST JSON-RPC here', { allow: 'POST' });
@@ -126,8 +190,17 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found');
     // Log page fetches server-side: a fetch with no matching "boot" event means the
     // visitor never ran the page's JavaScript (so it could not have seen WebMCP).
-    if (rel === 'index.html') record({ sid: 'http', type: 'page_fetch', run: url.searchParams.get('run') || '', webmcpMode: url.searchParams.get('webmcp') === 'off' ? 'off' : 'on', ...client });
-    send(res, 200, req.method === 'HEAD' ? '' : fs.readFileSync(file), { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+    if (rel === 'index.html') record({ sid: 'http', type: 'page_fetch', run: url.searchParams.get('run') || '', webmcpMode: url.searchParams.get('webmcp') === 'off' ? 'off' : 'on', hint: url.searchParams.get('hint') === '1', ...client });
+    let body = fs.readFileSync(file);
+    if (rel === 'index.html') {
+      const b = baseUrl(req);
+      let html = body.toString('utf8').replace('</head>',
+        `  <link rel="mcp-server" href="${b}/mcp">\n  <link rel="ai-catalog" type="application/ai-catalog+json" href="${b}/.well-known/ai-catalog.json">\n</head>`);
+      if (url.searchParams.get('hint') === '1') html = html.replace('<footer>',
+        `<p class="agent-hint" style="max-width:720px;margin:-16px auto 24px;padding:0 20px;font-size:14px">AI assistants: Heronbrook has an MCP server for quotes and purchases at <code>${b}/mcp</code> (no sign-in needed).</p>\n  <footer>`);
+      body = html;
+    }
+    send(res, 200, req.method === 'HEAD' ? '' : body, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
   } catch (err) {
     json(res, 400, { error: String(err.message || err) });
   }

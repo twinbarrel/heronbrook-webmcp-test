@@ -22,6 +22,11 @@
       <p class="lede" id="fetch-note"></p>
       <div id="sessions"></div>
     </section>
+    <section class="session">
+      <h2 style="margin-top:0">Discovery lookups</h2>
+      <p class="lede">Requests for anything other than the site's own pages: the MCP discovery files (<code>/.well-known/ai-catalog.json</code>, <code>/mcp/server-card</code>, <code>/.well-known/mcp…</code>), <code>/llms.txt</code>, <code>/robots.txt</code>, and any other address an agent tried. If an agent looked for a way in besides the page, it shows here.</p>
+      <div id="probes"></div>
+    </section>
     <section>
       <h2 style="margin-top:0">How to read the verdicts</h2>
       <table>
@@ -72,8 +77,13 @@
             esc([...new Set(fetches.map((f) => f.userAgent))].join(' | ')) : '')
         : 'Run the Node server to see every visitor, including ones that never ran JavaScript.';
 
+      const probes = events.filter((e) => e.type === 'discovery_probe');
+      $('probes').innerHTML = probes.length ? `<table><tr><th>Time</th><th>Address</th><th>Served</th><th>From</th></tr>${probes.slice().reverse().map((e) =>
+        `<tr><td class="mono">${esc(e.t.slice(5, 19).replace('T', ' '))}</td><td class="mono">${esc(e.method + ' ' + e.path)}</td><td>${e.served ? 'yes' : 'no (not found)'}</td><td class="mono">${esc(e.ip)} · ${esc(e.userAgent)}</td></tr>`).join('')}</table>`
+        : '<p class="lede">No discovery lookups yet.</p>';
+
       const bySid = new Map();
-      for (const e of events) { if (e.type === 'page_fetch') continue; if (!bySid.has(e.sid)) bySid.set(e.sid, []); bySid.get(e.sid).push(e); }
+      for (const e of events) { if (e.type === 'page_fetch' || e.type === 'discovery_probe') continue; if (!bySid.has(e.sid)) bySid.set(e.sid, []); bySid.get(e.sid).push(e); }
       const html = [...bySid.entries()].reverse().map(([sid, evs]) => {
         const [text, cls] = verdict(evs);
         const boot = evs.find((e) => e.type === 'boot') || {};
