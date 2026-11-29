@@ -39,3 +39,14 @@ DevTools > Application > WebMCP. The footer should read `Site check: J2 (4 tools
 
 The source, the full server with an event log and a remote MCP endpoint, and an automated reference agent live in
 the `webmcp-insurance-demo` folder of the harness repo.
+
+## Full server (event log and remote MCP)
+
+GitHub Pages only serves the static pages. `server.js` (no dependencies, Node 18+) serves the same pages plus:
+
+- `/evidence.html` with a server-side log of every visit, including visitors that never ran the page's JavaScript
+- `/api/events` (the raw log)
+- `/mcp`, the same journey as a remote MCP server (`get_quote`, `select_plan`, `purchase_policy`); references end in `-HV`
+
+Run it with `npm start`, or deploy it on any Node host such as Render (build command `npm install`, start command
+`npm start`). The WebMCP origin-trial token only works on twinbarrel.github.io, so on any other host the footer reads J1.

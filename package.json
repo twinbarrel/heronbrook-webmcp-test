@@ -1,0 +1,7 @@
+{
+  "name": "heronbrook-webmcp-test",
+  "private": true,
+  "description": "Fictional insurer test site: static pages plus an event log and a remote MCP endpoint",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
