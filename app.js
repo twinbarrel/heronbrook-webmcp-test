@@ -23,9 +23,12 @@
       localStorage.setItem('hb_events', JSON.stringify(all.slice(-500)));
     } catch (_) { /* storage unavailable */ }
     try {
-      fetch('api/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev), keepalive: true }).catch(() => {});
-    } catch (_) { /* static hosting: no collector */ }
+      return fetch('api/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev), keepalive: true }).catch(() => {});
+    } catch (_) { return Promise.resolve(); /* static hosting: no collector */ }
   }
+  // Wait (briefly) for an event to reach the log. Used before returning a tool result, so the
+  // evidence is saved even if the agent closes the browser the moment it has its answer.
+  const flushed = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 2000))]);
 
   // ---------- the journey (shared by UI and tools) ----------
   const actions = {
@@ -160,8 +163,8 @@
     const res = actions.getQuote(Object.fromEntries(new FormData(e.target)), agent ? 'webmcp' : 'ui');
     showErrors('quote-error', res);
     if (agent) {
-      track('tool_call', { tool: 'get_quote', api: 'declarative', ok: res.ok });
-      if (typeof e.respondWith === 'function') e.respondWith(Promise.resolve(JSON.stringify(res)));
+      const logged = flushed(track('tool_call', { tool: 'get_quote', api: 'declarative', ok: res.ok }));
+      if (typeof e.respondWith === 'function') e.respondWith(logged.then(() => JSON.stringify(res)));
     } else {
       track('ui_action', { action: 'submit_quote', isTrusted: e.isTrusted });
     }
@@ -207,7 +210,7 @@
     return async (input) => {
       let res;
       try { res = fn(input || {}); } catch (err) { res = { ok: false, errors: [String(err && err.message || err)] }; }
-      track('tool_call', { tool: name, api: 'imperative', ok: res.ok !== false, input });
+      await flushed(track('tool_call', { tool: name, api: 'imperative', ok: res.ok !== false, input }));
       return JSON.stringify(res);
     };
   }
