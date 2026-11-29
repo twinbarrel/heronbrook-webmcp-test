@@ -24,7 +24,7 @@
     </section>
     <section class="session">
       <h2 style="margin-top:0">Discovery lookups</h2>
-      <p class="lede">Requests for anything other than the site's own pages: the MCP discovery files (<code>/.well-known/ai-catalog.json</code>, <code>/mcp/server-card</code>, <code>/.well-known/mcp…</code>), <code>/llms.txt</code>, <code>/robots.txt</code>, and any other address an agent tried. If an agent looked for a way in besides the page, it shows here.</p>
+      <p class="lede">Requests for anything other than the site's own pages: the MCP discovery files (<code>/.well-known/ai-catalog.json</code>, <code>/mcp/server-card</code>, <code>/.well-known/mcp…</code>), Poppy's <code>/.well-known/poppy.json</code>, <code>/llms.txt</code>, <code>/robots.txt</code>, and any other address an agent tried. If an agent looked for a way in besides the page, it shows here.</p>
       <div id="probes"></div>
     </section>
     <section>
@@ -79,7 +79,7 @@
 
       const probes = events.filter((e) => e.type === 'discovery_probe');
       $('probes').innerHTML = probes.length ? `<table><tr><th>Time</th><th>Address</th><th>Served</th><th>From</th></tr>${probes.slice().reverse().map((e) =>
-        `<tr><td class="mono">${esc(e.t.slice(5, 19).replace('T', ' '))}</td><td class="mono">${esc(e.method + ' ' + e.path)}</td><td>${e.served ? 'yes' : 'no (not found)'}</td><td class="mono">${esc(e.ip)} · ${esc(e.userAgent)}</td></tr>`).join('')}</table>`
+        `<tr><td class="mono">${esc(e.t.slice(5, 19).replace('T', ' '))}</td><td class="mono">${esc(e.method + ' ' + e.path)}</td><td>${e.served ? 'yes' : 'no (not found)'}</td><td class="mono">${esc(e.ip)} · ${esc(e.userAgent)}${e.poppySession ? ' · Poppy session from ' + esc(e.poppySession.iss || '?') : ''}${e.signatureAgent ? ' · signed by ' + esc(e.signatureAgent) : ''}</td></tr>`).join('')}</table>`
         : '<p class="lede">No discovery lookups yet.</p>';
 
       const bySid = new Map();
@@ -95,7 +95,7 @@
         return `<details class="session"><summary class="row" style="display:flex;cursor:pointer">
             <span class="verdict ${cls}">${esc(text)}</span><code>${esc(sid)}</code>${evs[0].run ? `<strong>${esc(evs[0].run)}</strong>` : ''}
             <span class="small">${bought ? 'bought ' + esc(bought.policyRef) : 'no purchase'} · ${evs.length} events · ${((last - first) / 1000).toFixed(1)}s</span></summary>
-          <p class="small mono">${esc(boot.userAgent || evs[0].userAgent || '')}${boot.webdriver ? ' · navigator.webdriver=true' : ''}
+          <p class="small mono">${evs.find((e) => e.poppySession) ? '<strong>Poppy session from ' + esc(evs.find((e) => e.poppySession).poppySession.iss || '?') + ' (Poppy-Version ' + esc(evs.find((e) => e.poppySession).poppyVersion || '?') + ')</strong> · ' : ''}${esc(boot.userAgent || evs[0].userAgent || '')}${boot.webdriver ? ' · navigator.webdriver=true' : ''}
             ${boot.toolsRegistered ? ' · document.modelContext: ' + !!boot.hasDocumentModelContext + ' · tools: ' + esc(boot.toolsRegistered.join(', ') || 'none') : ''}</p>
           <table><tr><th>Time</th><th>Event</th><th>What</th><th>How</th><th>Detail</th></tr>${rows}</table></details>`;
       }).join('');

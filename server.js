@@ -34,7 +34,19 @@ function readBody(req, limit = 100_000) {
 }
 const send = (res, code, body, headers = {}) => { res.writeHead(code, { 'cache-control': 'no-store', ...headers }); res.end(body); };
 const json = (res, code, obj) => send(res, code, JSON.stringify(obj), { 'content-type': 'application/json' });
-const clientOf = (req) => ({ ip: (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), userAgent: req.headers['user-agent'] || '' });
+// Who is calling: IP and user agent, plus the identity headers a Poppy agent sends
+// (Poppy-Session JWT, Poppy-Version) and Web Bot Auth (Signature-Agent). The JWT is only
+// decoded for the log, never trusted: this test site does not verify signatures.
+function jwtClaims(t) {
+  try { return JSON.parse(Buffer.from(String(t).split('.')[1], 'base64url').toString('utf8')); } catch (_) { return null; }
+}
+const clientOf = (req) => {
+  const c = { ip: (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), userAgent: req.headers['user-agent'] || '' };
+  if (req.headers['poppy-version']) c.poppyVersion = req.headers['poppy-version'];
+  if (req.headers['poppy-session']) { const j = jwtClaims(req.headers['poppy-session']); c.poppySession = j ? { iss: j.iss, aud: j.aud, sub: j.sub, htu: j.htu } : 'unparseable'; }
+  if (req.headers['signature-agent']) c.signatureAgent = req.headers['signature-agent'];
+  return c;
+};
 
 // ---------- remote MCP (stateless streamable HTTP, JSON responses) ----------
 const quotes = new Map(); // quoteId -> { quote, selection, policy }
@@ -140,7 +152,19 @@ function llmsTxt(base) {
     `## For AI agents\n\n- MCP server (streamable HTTP, no authentication): ${base}/mcp\n  Tools: get_quote, select_plan, purchase_policy. The test payment token is TEST-CARD-4242.\n` +
     `- Server card: ${base}/mcp/server-card\n- AI catalog: ${base}/.well-known/ai-catalog.json\n\n## Pages\n\n- [Get a quote](${base}/)\n`;
 }
+// Personal Agent Protocol (Poppy) 1.0, personalagentprotocol.org: Muse requests this file before browsing.
+// We offer the website (signed out) and the MCP server; no sign-in, so no auth block, and
+// /.well-known/oauth-protected-resource answers 404 as the spec expects.
+function poppy(base) {
+  return {
+    protocol_version: '1.0',
+    organization: { name: 'Heronbrook (test insurer)', domain: new URL(base).host },
+    web: {},
+    apis: [{ type: 'mcp', url: base + '/mcp', description: 'Car insurance: get a quote (get_quote), choose cover (select_plan) and buy a policy (purchase_policy). Test insurer: no real policy or payment; the payment token is TEST-CARD-4242.' }],
+  };
+}
 const DISCOVERY = {
+  '/.well-known/poppy.json': (b) => [poppy(b), 'application/json'],
   '/.well-known/ai-catalog.json': (b) => [aiCatalog(b), 'application/ai-catalog+json'],
   '/mcp/server-card': (b) => [serverCard(b), 'application/mcp-server-card+json'],
   '/.well-known/mcp/server-card.json': (b) => [legacyCard(b), 'application/json'],
