@@ -277,7 +277,14 @@
     const status = WEBMCP_OFF ? 'Site check: JX'
       : !modelContext ? 'Site check: J1'
       : `Site check: J2 (${registered.length} tools registered)`;
-    $('webmcp-status').textContent = status;
+    // Browser name/version and whether this origin's origin-trial token is present, so an
+    // agent's report says which browser it used without needing a server log.
+    const ua = navigator.userAgent;
+    const m = ua.match(/(HeadlessChrome|Edg|OPR|Chrome|Firefox)\/(\d+)/) || (/Safari/.test(ua) && ua.match(/(Version)\/(\d+)/));
+    const browser = m ? (m[1] === 'Version' ? 'Safari' : m[1]) + ' ' + m[2] : 'unknown browser';
+    const ot = document.querySelector('meta[http-equiv="origin-trial"]') ? 'OT' : 'no OT';
+    $('webmcp-status').title = ua;
+    $('webmcp-status').textContent = `${status} · ${browser} · ${ot}`;
     track('boot', { ...boot, toolsRegistered: registered, registerErrors: errors });
   }
 
