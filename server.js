@@ -155,13 +155,17 @@ function llmsTxt(base) {
 // Personal Agent Protocol (Poppy) 1.0, personalagentprotocol.org: Muse requests this file before browsing.
 // We offer the website (signed out) and the MCP server; no sign-in, so no auth block, and
 // /.well-known/oauth-protected-resource answers 404 as the spec expects.
+// POPPY_MODE (Render > Environment): 'mcp' (default) points agents to the MCP server;
+// 'webmcp' points them to the page's WebMCP tools instead, through an unofficial 'webmcp'
+// extension (Poppy 1.0 has no WebMCP channel type), with no MCP entry to fall back on.
 function poppy(base) {
-  return {
-    protocol_version: '1.0',
-    organization: { name: 'Heronbrook (test insurer)', domain: new URL(base).host },
-    web: {},
-    apis: [{ type: 'mcp', url: base + '/mcp', description: 'Car insurance: get a quote (get_quote), choose cover (select_plan) and buy a policy (purchase_policy). Test insurer: no real policy or payment; the payment token is TEST-CARD-4242.' }],
-  };
+  const doc = { protocol_version: '1.0', organization: { name: 'Heronbrook (test insurer)', domain: new URL(base).host }, web: {} };
+  if (process.env.POPPY_MODE === 'webmcp') {
+    doc.extensions = { webmcp: { version: '2026-11', endpoint: base + '/' } };
+  } else {
+    doc.apis = [{ type: 'mcp', url: base + '/mcp', description: 'Car insurance: get a quote (get_quote), choose cover (select_plan) and buy a policy (purchase_policy). Test insurer: no real policy or payment; the payment token is TEST-CARD-4242.' }];
+  }
+  return doc;
 }
 const DISCOVERY = {
   '/.well-known/poppy.json': (b) => [poppy(b), 'application/json'],
@@ -194,6 +198,12 @@ http.createServer(async (req, res) => {
       if (req.method === 'OPTIONS') return send(res, 204, '', CORS);
       const [body, type] = DISCOVERY[url.pathname](baseUrl(req));
       return send(res, 200, req.method === 'HEAD' ? '' : JSON.stringify(body, null, 2), { 'content-type': type, ...CORS, 'cache-control': 'public, max-age=300' });
+    }
+    if (url.pathname === '/ot.js' && process.env.WEBMCP_OT_TOKEN) {
+      // WebMCP origin-trial token for this host (Render > Environment), injected by script so that
+      // both first-party and third-party tokens are accepted.
+      const t = JSON.stringify(process.env.WEBMCP_OT_TOKEN.trim());
+      return send(res, 200, `(function(){var m=document.createElement('meta');m.httpEquiv='origin-trial';m.content=${t};document.head.appendChild(m);})();`, { 'content-type': 'text/javascript; charset=utf-8' });
     }
     if (url.pathname === '/llms.txt') return send(res, 200, llmsTxt(baseUrl(req)), { 'content-type': 'text/plain; charset=utf-8' });
     if (url.pathname === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /\n', { 'content-type': 'text/plain; charset=utf-8' });
